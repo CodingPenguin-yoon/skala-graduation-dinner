@@ -299,3 +299,9 @@
     .bulb, .confetti { animation: none; }
     .reveal { opacity: 1; transform: none; transition: none; }
   }
+
+#rsvpForm { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; }
+#rsvpForm[hidden] { display: none; }
+#rsvpForm label { font-weight: 700; }
+#guestName { min-width: 0; width: 10em; max-width: 100%; padding: 12px; border: 1px solid var(--muted); border-radius: 10px; font: inherit; }
+.confirm { background: var(--soju); color: #fff; }

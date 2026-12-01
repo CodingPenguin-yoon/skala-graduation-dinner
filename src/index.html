@@ -144,8 +144,12 @@
     </div>
     <div class="no-msg" id="noMsg"></div>
     <div class="result" id="result">
-      <div class="big">감사합니다! 🎉</div>
-      <p>마지막 한 단계가 남았습니다.<br />슬랙 공지글에 <b>✅ 이모지</b>를 꼭 남겨주십시오.</p>
+      <form id="rsvpForm">
+        <label for="guestName">참석자 이름</label>
+        <input id="guestName" name="name" autocomplete="name" maxlength="40" required />
+        <button class="btn confirm" type="submit">참석 확정</button>
+      </form>
+      <p id="rsvpMessage" role="status"></p>
       <a class="slack-btn" id="slackLink" href="#" target="_blank" rel="noopener">슬랙 공지로 이동 →</a>
     </div>
   </section>

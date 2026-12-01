@@ -309,6 +309,12 @@
     .bulb, .confetti { animation: none; }
     .reveal { opacity: 1; transform: none; transition: none; }
   }
+
+#rsvpForm { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; }
+#rsvpForm[hidden] { display: none; }
+#rsvpForm label { font-weight: 700; }
+#guestName { min-width: 0; width: 10em; max-width: 100%; padding: 12px; border: 1px solid var(--muted); border-radius: 10px; font: inherit; }
+.confirm { background: var(--soju); color: #fff; }
 </style>
 </head>
 <body>
@@ -446,8 +452,12 @@
     </div>
     <div class="no-msg" id="noMsg"></div>
     <div class="result" id="result">
-      <div class="big">감사합니다! 🎉</div>
-      <p>마지막 한 단계가 남았습니다.<br />슬랙 공지글에 <b>✅ 이모지</b>를 꼭 남겨주십시오.</p>
+      <form id="rsvpForm">
+        <label for="guestName">참석자 이름</label>
+        <input id="guestName" name="name" autocomplete="name" maxlength="40" required />
+        <button class="btn confirm" type="submit">참석 확정</button>
+      </form>
+      <p id="rsvpMessage" role="status"></p>
       <a class="slack-btn" id="slackLink" href="#" target="_blank" rel="noopener">슬랙 공지로 이동 →</a>
     </div>
   </section>
@@ -486,7 +496,6 @@
     placeUrl: "",                             // 카카오맵 링크 (있으면 장소가 링크로 바뀜)
     deadlineText: "○일까지",                  // 응답 마감일
     slackUrl: "https://theskala.slack.com/archives/C0BE1K7DMML", // 공지글 링크로 바꾸면 더 좋아요
-    confirmed: 0,                             // 현재 ✅ 누른 인원 (업데이트하면 게이지 반영)
     total: 30,                                // 3반 전체 인원
     menus: ["고기 🥩", "곱창 🔥", "포차 🍢", "회 🐟", "치킨 🍗", "막걸리 🍶", "아무거나 다 좋아요 🙆"]
   };
@@ -531,10 +540,20 @@
   tick();
 
   // 참석 게이지
-  const classPct = CONFIG.total ? Math.min(100, Math.round(CONFIG.confirmed / CONFIG.total * 100)) : 0;
-  document.getElementById("classBar").dataset.w = classPct;
-  document.getElementById("classPct").textContent =
-    CONFIG.confirmed ? `${CONFIG.confirmed}/${CONFIG.total}명 (${classPct}%)` : "여러분께 달렸습니다";
+  function showCount(count) {
+    const pct = Math.min(100, Math.round(count / CONFIG.total * 100));
+    const bar = document.getElementById("classBar");
+    bar.dataset.w = String(pct);
+    bar.style.width = pct + "%";
+    document.getElementById("classPct").textContent = count + "/" + CONFIG.total + "명";
+  }
+
+  fetch("/api/count").then(async response => {
+    if (!response.ok) throw new Error();
+    showCount((await response.json()).count);
+  }).catch(() => {
+    document.getElementById("classPct").textContent = "집계 확인 중";
+  });
 
   // 스크롤 등장 + 게이지 채우기
   const io = new IntersectionObserver(entries => {
@@ -593,9 +612,46 @@
     const r = document.getElementById("result");
     r.classList.add("show");
     r.scrollIntoView({ behavior: "smooth", block: "center" });
-    confetti();
+    document.getElementById("guestName").focus();
   }
   yesBtn.addEventListener("click", attend);
+
+
+  const rsvpForm = document.getElementById("rsvpForm");
+  const rsvpMessage = document.getElementById("rsvpMessage");
+  const guestName = document.getElementById("guestName");
+  const storageKey = "skala-dinner-rsvp-2026";
+  rsvpForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const name = guestName.value.trim();
+    if (!name) { guestName.focus(); return; }
+    const button = rsvpForm.querySelector("button");
+    button.disabled = true;
+    rsvpMessage.textContent = "저장 중…";
+    try {
+      let key = localStorage.getItem(storageKey);
+      if (!key) {
+        key = Array.from(crypto.getRandomValues(new Uint8Array(24)),
+          byte => byte.toString(16).padStart(2, "0")).join("");
+        localStorage.setItem(storageKey, key);
+      }
+      const response = await fetch("/api/rsvp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, key })
+      });
+      if (!response.ok) throw new Error();
+      const { count } = await response.json();
+      showCount(count);
+      rsvpForm.hidden = true;
+      rsvpMessage.textContent = name + "님, 참석이 확정됐습니다! 🎉";
+      confetti();
+    } catch {
+      rsvpMessage.textContent = "저장하지 못했습니다. 브라우저 저장 공간과 연결을 확인하고 다시 시도해 주세요.";
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   function confetti() {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;

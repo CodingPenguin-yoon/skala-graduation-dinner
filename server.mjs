@@ -1,0 +1,133 @@
+import { createServer } from "node:http";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { checkPage } from "./check.mjs";
+
+const dataDir = resolve(process.env.DATA_DIR || "data");
+mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+function adminPassword() {
+  if (process.env.ADMIN_PASSWORD) return process.env.ADMIN_PASSWORD;
+  const path = join(dataDir, "admin-password");
+  try {
+    writeFileSync(path, randomBytes(24).toString("base64url") + "\n", { mode: 0o600, flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  console.log("총무 비밀번호 파일:", path);
+  return readFileSync(path, "utf8").trim();
+}
+const digest = value => createHash("sha256").update(value).digest();
+const password = adminPassword();
+if (password.length < 12) throw new Error("총무 비밀번호를 12자 이상으로 설정하세요.");
+const passwordHash = digest(password);
+const origin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : null;
+const secure = origin?.startsWith("https://") ? "; Secure" : "";
+const invitation = readFileSync(new URL("./dist/index.html", import.meta.url));
+const db = new DatabaseSync(join(dataDir, "attendance.sqlite"));
+db.exec(`PRAGMA journal_mode=WAL;
+  CREATE TABLE IF NOT EXISTS guests (
+    registration_hash TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL
+  );`);
+const register = db.prepare(`INSERT INTO guests VALUES (?, ?, ?)
+  ON CONFLICT(registration_hash) DO UPDATE SET name=excluded.name`);
+const count = db.prepare("SELECT COUNT(*) AS count FROM guests");
+const list = db.prepare("SELECT name, created_at FROM guests ORDER BY created_at DESC, rowid DESC");
+const sessions = new Map();
+const limits = new Map();
+const sessionAge = 8 * 60 * 60;
+const cleanup = setInterval(() => {
+  const now = Date.now();
+  for (const [key, until] of sessions) if (until <= now) sessions.delete(key);
+  for (const [key, item] of limits) if (item.until <= now) limits.delete(key);
+}, 60000);
+cleanup.unref();
+
+function limited(key, maximum, interval) {
+  let item = limits.get(key);
+  if (!item || item.until <= Date.now()) {
+    item = { hits: 0, until: Date.now() + interval };
+    limits.set(key, item);
+  }
+  return ++item.hits > maximum;
+}
+function sessionCookie(value, age) {
+  return `dinner_admin=${value}; Path=/check; Max-Age=${age}; HttpOnly; SameSite=Strict${secure}`;
+}
+async function body(req, type) {
+  if (req.headers["content-type"]?.split(";")[0] !== type) throw { status: 415 };
+  const chunks = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    if (size > 4096) throw { status: 413 };
+    chunks.push(part);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+const server = createServer(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "same-origin");
+  const send = (status, type, content) => {
+    res.writeHead(status, { "Content-Type": type + "; charset=utf-8" });
+    res.end(content);
+  };
+  const json = (status, obj) => send(status, "application/json", JSON.stringify(obj));
+  const html = (status, content) => send(status, "text/html", content);
+  const redirect = () => { res.writeHead(303, { Location: "/check" }); res.end(); };
+  try {
+    const host = req.headers.host;
+    const path = (req.url || "/").split("?")[0];
+    const method = req.method;
+    if (method === "POST" && req.headers.origin &&
+        req.headers.origin !== (origin || "http://" + host)) return json(403, { error: "origin" });
+    if (method === "GET" && path === "/") return html(200, invitation);
+    if (method === "GET" && path === "/api/count") return json(200, count.get());
+    const ip = req.socket.remoteAddress || "";
+    if (method === "POST" && path === "/api/rsvp") {
+      const payload = JSON.parse(await body(req, "application/json"));
+      const name = typeof payload?.name === "string" ? payload.name.trim().normalize("NFC") : "";
+      if (!name || name.length > 40 || /[\p{C}\p{Zl}\p{Zp}]/u.test(name) ||
+          typeof payload.key !== "string" || !/^[0-9a-f]{48}$/.test(payload.key)) return json(400, { error: "invalid_rsvp" });
+      if (limited("rsvp:" + ip, 150, 60000)) return json(429, { error: "rate_limit" });
+      register.run(digest(payload.key).toString("hex"), name, Date.now());
+      return json(200, count.get());
+    }
+    const token = (req.headers.cookie || "").match(/(?:^|;\s*)dinner_admin=([A-Za-z0-9_-]+)(?:;|$)/)?.[1];
+    if (method === "GET" && (path === "/check" || path === "/check/")) {
+      const loggedIn = (sessions.get(token) || 0) > Date.now();
+      return html(200, checkPage(loggedIn ? list.all() : null));
+    }
+    if (method === "POST" && path === "/check/login") {
+      if (limited("login:" + ip, 10, 15 * 60000)) return html(429, checkPage(null, "시도가 많습니다. 15분 뒤 다시 시도해 주세요."));
+      const form = new URLSearchParams(await body(req, "application/x-www-form-urlencoded"));
+      if (!timingSafeEqual(digest(form.get("password") || ""), passwordHash))
+        return html(401, checkPage(null, "비밀번호를 확인해 주세요."));
+      limits.delete("login:" + ip);
+      sessions.delete(token);
+      const next = randomBytes(32).toString("base64url");
+      sessions.set(next, Date.now() + sessionAge * 1000);
+      res.setHeader("Set-Cookie", sessionCookie(next, sessionAge));
+      return redirect();
+    }
+    if (method === "POST" && path === "/check/logout") {
+      sessions.delete(token);
+      res.setHeader("Set-Cookie", sessionCookie("", 0));
+      return redirect();
+    }
+    return json(404, { error: "not_found" });
+  } catch (error) {
+    const status = error.status || (error instanceof SyntaxError ? 400 : 500);
+    if (status === 500) console.error("Request failed", error.code || error.name);
+    if (!res.headersSent) json(status, { error: "request_failed" });
+  }
+});
+
+server.listen(Number(process.env.PORT || 3000), process.env.HOST || "127.0.0.1", () => {
+  const { address, port } = server.address();
+  console.log(`Listening on http://${address}:${port}`);
+});
