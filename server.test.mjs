@@ -35,6 +35,13 @@ test("attendance persists, deduplicates retries and is visible only in an authen
     data: JSON.stringify({ key, name }), headers: { "content-type": "application/json" }
   });
   assert.match((await request("GET", "/")).text, /참석 확정/);
+  const poster = await request("HEAD", "/assets/before.jpg");
+  assert.equal(poster.status, 200);
+  assert.equal(poster.headers["Content-Type"], "image/jpeg");
+  const video = await request("GET", "/assets/hello.mp4", { headers: { range: "bytes=0-15" } });
+  assert.equal(video.status, 206);
+  assert.match(video.headers["Content-Range"], /^bytes 0-15\//);
+  assert.equal(video.headers["Content-Length"], 16);
   assert.equal((await register(" ")).status, 400);
   assert.deepEqual(JSON.parse((await register("테스트 손님")).text), { count: 1 });
   assert.deepEqual(JSON.parse((await register("손님<둘>")).text), { count: 1 });

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 
 const source = new URL("./src/", import.meta.url);
 const output = new URL("./dist/", import.meta.url);
@@ -19,4 +19,5 @@ for (const [reference, inline] of [
 
 await mkdir(output, { recursive: true });
 await writeFile(new URL("index.html", output), html);
-console.log("Built dist/index.html");
+await cp(new URL("assets/", source), new URL("assets/", output), { recursive: true });
+console.log("Built dist/index.html and dist/assets/");

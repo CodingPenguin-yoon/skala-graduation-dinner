@@ -6,6 +6,7 @@
 <title>SKALA 4기 판교 3반 수료 회식 🍻</title>
 <meta property="og:title" content="SKALA 4기 판교 3반 수료 회식 🍻" />
 <meta property="og:description" content="12월 18일(금) 수료식 끝나고, 마지막 네트워킹. 이범진 1인 기준 참석 확률 100%." />
+<meta property="og:image" content="assets/before.jpg" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
 <link rel="stylesheet" href="./style.css" />
 </head>
@@ -15,6 +16,10 @@
   <div class="bulbs" aria-hidden="true">
     <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
     <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+  </div>
+  <div class="hero-photo-wrap">
+    <img class="hero-photo" id="heroPhoto" src="assets/spiky.jpg" alt="회식 기획자 이범진" />
+    <span class="speech" id="heroSpeech">회식하실 분?</span>
   </div>
   <div class="sign">SKALA 4기 판교 3반</div>
   <h1>수료 회식에<br />여러분을 초대합니다 🍻</h1>
@@ -34,12 +39,17 @@
   <section class="reveal">
     <div class="eyebrow">Greeting</div>
     <h2>안녕하십니까. 이범진 입니다.</h2>
-    <div class="card greeting">
-      <p>벌써 12월이 되었고, 어느덧 SKALA 수료가 눈앞에 다가왔습니다.</p>
-      <p>다름이 아니라, <b>12월 18일(금) 수료식이 끝나고 3반 수료 회식</b>을 하고자 합니다.
-        이번에는 매니저님께서도 함께해주신다고 합니다! 👏</p>
-      <p>마지막인 만큼 <b>3반 전원 참석</b>이라는 정량적 성과를 꼭 달성하고 싶습니다.</p>
-      <p class="sig">— 3반 회식 총무 겸 응원단장 이범진 드림</p>
+    <div class="card greet-grid">
+      <div class="vid" data-sound>
+        <video src="assets/hello.mp4" poster="assets/hello-poster.jpg" muted loop playsinline preload="metadata"></video>
+        <span class="sound">🔇 눌러서 소리 켜기</span>
+      </div>
+      <div class="greeting">
+        <p>벌써 12월이 되었고, 어느덧 SKALA 수료가 눈앞에 다가왔습니다.</p>
+        <p>다름이 아니라, <b>12월 18일(금) 수료식이 끝나고 3반 수료 회식</b>을 하고자 합니다. 이번에는 매니저님께서도 함께해주신다고 합니다! 👏</p>
+        <p>마지막인 만큼 <b>3반 전원 참석</b>이라는 정량적 성과를 꼭 달성하고 싶습니다.</p>
+        <p class="sig">— 3반 회식 총무 겸 응원단장 이범진 드림</p>
+      </div>
     </div>
   </section>
 
@@ -60,27 +70,22 @@
   <!-- 경력기술서 -->
   <section class="reveal">
     <div class="eyebrow">Career</div>
-    <div class="resume-head">
-      <h2>이범진 회식 경력기술서</h2>
+    <h2>이범진 회식 경력기술서</h2>
+    <div class="card resume">
       <span class="stamp">회식 전문</span>
-    </div>
-    <div class="card">
+      <div class="resume-top">
+        <img class="id-photo" src="assets/resume.jpg" alt="이범진 증명사진" />
+        <div class="resume-meta">
+          <div><b>성명</b>이범진</div>
+          <div><b>소속</b>SKALA 4기 판교 3반</div>
+          <div><b>MBTI</b>ENFP (27세)</div>
+          <div><b>지원 분야</b>3반 회식 총무</div>
+        </div>
+      </div>
       <ul class="timeline">
-        <li>
-          <div class="when">2026.09</div>
-          <div class="what">첫 네트워킹 기획</div>
-          <div class="detail">판교역 '바차' · 카카오 4.7</div>
-        </li>
-        <li>
-          <div class="when">2026.10</div>
-          <div class="what">자기소개서 형식 회식 제안서 제출 → 회식 성사</div>
-          <div class="detail">1차 '느린마을 양조장'</div>
-        </li>
-        <li class="now">
-          <div class="when">2026.12</div>
-          <div class="what">SKALA 수료 회식 기획 <span class="badge-now">진행중</span></div>
-          <div class="detail">바로 이 회식입니다</div>
-        </li>
+        <li><div class="when">2026.09</div><div class="what">첫 네트워킹 기획</div><div class="detail">판교역 '바차' · 카카오 4.7</div></li>
+        <li><div class="when">2026.10</div><div class="what">자기소개서 형식 회식 제안서 제출 → 회식 성사</div><div class="detail">1차 '느린마을 양조장'</div></li>
+        <li class="now"><div class="when">2026.12</div><div class="what">SKALA 수료 회식 기획 <span class="badge-now">진행중</span></div><div class="detail">바로 이 회식입니다</div></li>
       </ul>
       <div class="skills">
         <div><b>주요 역량</b> · 장소 서칭 → 예약, 회의실 예약으로 단련된 자리 확보 능력</div>
@@ -94,26 +99,75 @@
     <div class="eyebrow">Why me</div>
     <h2>기획자 이범진의 장점</h2>
     <div class="perks">
-      <div class="perk"><div class="ico">🎮</div><div>
+      <div class="perk"><img src="assets/face-pray.jpg" alt="" loading="lazy" /><div>
         <div class="t">롤 증바람 5인큐 인원을 매번 모아오는 사람</div>
-        <div class="d">회식 인원 모으기도 자신 있습니다</div></div></div>
-      <div class="perk"><div class="ico">🌙</div><div>
+        <div class="d">회식 인원 모으기도 자신 있습니다 (사진: 인원 모으는 중)</div></div></div>
+      <div class="perk"><img src="assets/face-mug.jpg" alt="" loading="lazy" /><div>
         <div class="t">밤 9시가 넘어도 "대기중"인 체력</div>
-        <div class="d">2차도 끝까지 버팁니다</div></div></div>
-      <div class="perk"><div class="ico">🍚</div><div>
+        <div class="d">2차도 끝까지 버팁니다 (아래 증거 자료 참고)</div></div></div>
+      <div class="perk"><img src="assets/choco-poster.jpg" alt="" loading="lazy" style="object-position:60% 40%" /><div>
         <div class="t">식사 경력 320여 개월의 베테랑</div>
         <div class="d">"음식은 무엇을 먹느냐보다 누구와 먹느냐"를 깨달은 사람입니다</div></div></div>
-      <div class="perk"><div class="ico">📋</div><div>
+      <div class="perk"><img src="assets/hallway.jpg" alt="" loading="lazy" style="object-position:45% 30%" /><div>
         <div class="t">조장 경력, 회의실 예약 담당 경력 보유</div>
-        <div class="d">회식 자리도 확실히 잡아두겠습니다</div></div></div>
-      <div class="perk"><div class="ico">😄</div><div>
+        <div class="d">회식 자리도 확실히 잡아두겠습니다. 이쪽입니다 👉</div></div></div>
+      <div class="perk"><img src="assets/face-smile.jpg" alt="" loading="lazy" /><div>
         <div class="t">27살 ENFP, 3반 공식 이모지 :웃는범진:의 주인공</div>
-        <div class="d">회식 내내 그 표정 유지하겠습니다</div></div></div>
+        <div class="d">회식 내내 이 표정 유지하겠습니다</div></div></div>
     </div>
   </section>
 
+  <!-- Before & After -->
+  <section class="reveal">
+    <div class="eyebrow">Evidence</div>
+    <h2>증거 자료: 이범진의 회식 Before &amp; After</h2>
+    <p class="lead">위 장점 중 "2차도 끝까지 버팁니다"에 대한 검증 결과입니다.</p>
+    <div class="polaroids">
+      <figure class="polaroid">
+        <img src="assets/before.jpg" alt="회식 초반, 맛있게 먹는 이범진" loading="lazy" />
+        <figcaption class="cap">회식 시작 10분<small>"음식은 누구와 먹느냐가 중요합니다"</small></figcaption>
+      </figure>
+      <figure class="polaroid after">
+        <img src="assets/after.jpg" alt="회식 후반, 의자에 뻗은 이범진" loading="lazy" />
+        <figcaption class="cap">회식 종료 10분 전<small>참석 확률 100%, 생존 확률 ??%</small></figcaption>
+      </figure>
+    </div>
+    <p class="foot-note">※ 모든 수치는 기획자에게 유리한 방향으로 해석되었습니다.<br /><b>여러분이 오셔야 이범진을 집에 보낼 수 있습니다.</b></p>
+  </section>
+
+  <!-- 표정 모음 -->
+  <section class="reveal">
+    <div class="eyebrow">Daily Beomjin</div>
+    <h2>회식 공지 올린 뒤 이범진의 하루</h2>
+    <p class="lead">여러분의 ✅ 하나가 이 사람의 표정을 바꿉니다.</p>
+    <div class="faces">
+      <div class="face"><img src="assets/face-hmm.jpg" alt="" loading="lazy" /><div class="c"><span>09:00</span>공지 올렸는데 반응 0개</div></div>
+      <div class="face"><img src="assets/face-cover.jpg" alt="" loading="lazy" /><div class="c"><span>10:30</span>매니저님 오신다는 소식 들음</div></div>
+      <div class="face"><img src="assets/face-think.jpg" alt="" loading="lazy" /><div class="c"><span>12:00</span>1차 메뉴 고민 중</div></div>
+      <div class="face"><img src="assets/face-laugh.jpg" alt="" loading="lazy" /><div class="c"><span>14:00</span>누가 2차 가자고 함</div></div>
+      <div class="face"><img src="assets/face-shock.jpg" alt="" loading="lazy" /><div class="c"><span>17:00</span>예약 전화 전 물 한 잔</div></div>
+      <div class="face"><img src="assets/face-blank.jpg" alt="" loading="lazy" /><div class="c"><span>19:00</span>정산 금액 계산 중</div></div>
+      <div class="face"><img src="assets/face-cry.jpg" alt="" loading="lazy" /><div class="c"><span>21:00</span>❌ 이모지 발견</div></div>
+      <div class="face"><img src="assets/face-grin.jpg" alt="" loading="lazy" /><div class="c"><span>21:01</span>✅ 이모지 발견</div></div>
+    </div>
+  </section>
+
+  <!-- 드레스코드 -->
+  <section class="reveal">
+    <div class="eyebrow">Dress code</div>
+    <h2>드레스코드 (자유, 하지만 참고)</h2>
+    <div class="card">
+      <div class="dress">
+        <figure><img src="assets/outfit-class.jpg" alt="수업 날의 이범진" loading="lazy" /><figcaption>수업 날<small>노트북 장착, 단정 모드</small></figcaption></figure>
+        <div class="arrow">→</div>
+        <figure><img src="assets/outfit-party.jpg" alt="회식 날의 이범진" loading="lazy" /><figcaption>회식 날<small>가죽 재킷, 섹시가이 모드</small></figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+
   <!-- 참석 확률 -->
-  <section class="reveal" id="meters">
+  <section class="reveal">
     <div class="eyebrow">Stats</div>
     <h2>실시간(?) 참석 확률</h2>
     <div class="card">
@@ -129,7 +183,7 @@
         <div class="meter-label"><span>3반 전원 참석 (목표)</span><span class="pct" id="classPct">?</span></div>
         <div class="meter"><div id="classBar" data-w="0"></div></div>
       </div>
-      <p class="meter-note">※ 모든 수치는 기획자에게 유리한 방향으로 해석되었습니다.</p>
+      <p class="meter-note">※ 3반 전원 게이지는 이 초대장에서 참석을 확정한 인원으로 업데이트됩니다.</p>
     </div>
   </section>
 
@@ -137,7 +191,9 @@
   <section class="reveal rsvp">
     <div class="eyebrow">RSVP</div>
     <h2>참석하시겠습니까?</h2>
-    <p class="q">신중하게 골라주십시오.</p>
+    <p class="q">신중하게 골라주십시오. 이범진이 지켜보고 있습니다.</p>
+    <img class="mood" id="mood" src="assets/face-think.jpg" alt="이범진의 현재 표정" />
+    <div class="mood-cap" id="moodCap">이범진의 현재 표정: 긴장</div>
     <div class="btns" id="btns">
       <button class="btn" id="yes">✅ 참석합니다</button>
       <button class="btn" id="no">❌ 어렵습니다</button>
@@ -161,6 +217,10 @@
     <div class="card">
       <p>먹고 싶은 메뉴를 골라주시면, 아래 문구를 복사해 이범진에게 디앰 주십시오. 대면으로 적극 반영하겠습니다.</p>
       <div class="menu-tags" id="menuTags"></div>
+      <div class="menu-warn" id="menuWarn">
+        <video src="assets/cheese.mp4" muted loop playsinline preload="none"></video>
+        <span>⚠️ 치즈 메뉴 선택 시 이범진에게 이런 일이 생길 수 있습니다.</span>
+      </div>
       <div class="menu-out" id="menuOut"></div>
       <button class="copy-btn" id="copyBtn">디앰용 문구 복사</button>
     </div>
@@ -174,6 +234,10 @@
 </main>
 
 <footer>
+  <div class="vid" data-sound>
+    <video src="assets/fighting.mp4" poster="assets/fighting-poster.jpg" muted loop playsinline preload="none"></video>
+    <span class="sound">🔇 소리 켜기</span>
+  </div>
   <div class="bye">남은 기간도 정말 고생 많으십니다! 남은 시간도 화이팅~</div>
   <div>수료 날까지 감기 조심하시고, 마지막까지 바른 자세로 앉으시길 바랍니다.</div>
 </footer>

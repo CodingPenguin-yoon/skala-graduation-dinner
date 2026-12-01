@@ -29,5 +29,5 @@ docker run -d --name skala-dinner --restart unless-stopped \
 ## 수정
 
 - 행사 시각, 장소, 응답 마감일, 슬랙 링크, 메뉴는 `src/main.js`의 `CONFIG`에 있습니다.
-- 초대 문구와 디자인은 `src/index.html`, `src/style.css`에서 수정한 뒤 `npm run build`로 `dist/index.html`을 갱신합니다. 웹 폰트는 CDN에서 불러옵니다.
+- 초대 문구와 디자인은 `src/index.html`, `src/style.css`에서 수정한 뒤 `npm run build`로 `dist/index.html`을 갱신합니다. 사진과 영상은 `src/assets/`에서 `dist/assets/`로 복사됩니다. 웹 폰트는 CDN에서 불러옵니다.
 - 총무 화면은 `check.mjs`, 참석 저장과 로그인 처리는 `server.mjs`에 있습니다.

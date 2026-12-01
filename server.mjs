@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { checkPage } from "./check.mjs";
@@ -25,6 +25,37 @@ const passwordHash = digest(password);
 const origin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : null;
 const secure = origin?.startsWith("https://") ? "; Secure" : "";
 const invitation = readFileSync(new URL("./dist/index.html", import.meta.url));
+const assetsDir = new URL("./dist/assets/", import.meta.url);
+const media = new Map();
+for (const name of readdirSync(assetsDir)) {
+  if (!/^[a-z0-9-]+\.(jpg|mp4)$/.test(name)) continue;
+  media.set("/assets/" + name, {
+    data: readFileSync(new URL(name, assetsDir)),
+    type: name.endsWith(".mp4") ? "video/mp4" : "image/jpeg"
+  });
+}
+
+function serveMedia(req, res, { data, type }) {
+  const headers = { "Accept-Ranges": "bytes", "Content-Type": type, "Cache-Control": "public, max-age=600" };
+  let start = 0, end = data.length - 1;
+  if (req.headers.range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+    if (match && (match[1] || match[2])) {
+      start = match[1] ? Number(match[1]) : Math.max(0, data.length - Number(match[2]));
+      if (match[1] && match[2]) end = Math.min(end, Number(match[2]));
+    } else {
+      start = data.length;
+    }
+    if (start > end) {
+      res.writeHead(416, { ...headers, "Content-Range": "bytes */" + data.length });
+      return res.end();
+    }
+    headers["Content-Range"] = `bytes ${start}-${end}/${data.length}`;
+  }
+  headers["Content-Length"] = end - start + 1;
+  res.writeHead(req.headers.range ? 206 : 200, headers);
+  res.end(req.method === "HEAD" ? undefined : data.subarray(start, end + 1));
+}
 const db = new DatabaseSync(join(dataDir, "attendance.sqlite"));
 db.exec(`PRAGMA journal_mode=WAL;
   CREATE TABLE IF NOT EXISTS guests (
@@ -85,6 +116,7 @@ const server = createServer(async (req, res) => {
     const method = req.method;
     if (method === "POST" && req.headers.origin &&
         req.headers.origin !== (origin || "http://" + host)) return json(403, { error: "origin" });
+    if ((method === "GET" || method === "HEAD") && media.has(path)) return serveMedia(req, res, media.get(path));
     if (method === "GET" && path === "/") return html(200, invitation);
     if (method === "GET" && path === "/api/count") return json(200, count.get());
     const ip = req.socket.remoteAddress || "";
