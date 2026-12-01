@@ -1,33 +1,59 @@
 # SKALA 4기 판교 3반 수료 회식 🍻
 
-초대장 `/`에서 이름을 입력하고 **참석 확정**을 누르면 SQLite에 등록됩니다. 공개 화면에는 총인원만 보입니다. 총무는 `/check`에 로그인하여 참석자 이름과 등록 시각(한국 시간)을 확인할 수 있습니다. 같은 브라우저에서 다시 제출하면 이름을 갱신합니다. 다른 기기에서는 별도 응답으로 집계됩니다. 슬랙 이모지와는 연동되지 않습니다.
+초대장 `/`에서 이름을 입력하고 **참석 확정**을 누르면 PostgreSQL에 저장됩니다. 공개 화면에는 총인원만 표시됩니다. 총무는 `/check`에서 비밀번호로 로그인해 이름과 등록 시각(한국 시간)을 확인할 수 있습니다. 같은 브라우저에서 다시 제출하면 기존 응답의 이름이 갱신됩니다.
 
-## 실행
+## Docker Compose로 실행
 
-Node.js 22.13 이상에서 실행합니다. 별도 패키지 설치는 필요 없습니다.
+배포 환경에 `ADMIN_PASSWORD`(총무 로그인용, 12자 이상)와 `POSTGRES_PASSWORD`(DB 접속용)를 서로 다른 Secret 값으로 등록합니다. 로컬에서는 저장소 루트의 `.env`에도 설정할 수 있습니다. 이 파일은 Git에서 제외됩니다.
 
 ```sh
+docker compose up -d --build
+```
+
+초대장은 `http://localhost:3000/`, 총무 화면은 `http://localhost:3000/check`입니다. Compose가 총무 비밀번호를 앱 컨테이너의 `/run/secrets/admin_password` 파일에 마운트합니다. PostgreSQL 데이터는 `pgdata` 볼륨에 보관됩니다. HTTPS로 배포할 때는 `PUBLIC_ORIGIN`에 외부 주소를 설정하고 리버스 프록시를 앱의 3000번 포트에 연결하세요.
+
+## 외부 PostgreSQL과 연결
+
+Node.js 22.13 이상이 필요합니다. 런타임에 `DATABASE_URL` 또는 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`를 주입하세요. DB 사용자는 첫 실행 때 대상 스키마에 `guests` 테이블을 만들 수 있어야 합니다.
+
+```sh
+npm ci
 npm run build
 npm start
 ```
 
-초대장은 `http://localhost:3000/`, 총무 화면은 `http://localhost:3000/check`입니다. 첫 실행 시 총무 비밀번호를 무작위로 생성해 `data/admin-password`에 저장합니다. 비밀번호를 직접 관리하려면 서버 환경 변수 `ADMIN_PASSWORD`에 12자 이상 값을 설정합니다. 재시작하면 관리자는 다시 로그인해야 합니다. 명단은 `data/attendance.sqlite`에 유지됩니다.
+### 총무 로그인 Secret
 
-## 배포
+- **환경변수**로 주입할 때는 `ADMIN_PASSWORD`에 실제 로그인 비밀번호를 설정합니다.
+- **파일**로 마운트할 때는 `ADMIN_PASSWORD_FILE`에 해당 파일 경로를 설정합니다. 파일 끝 개행 한 개는 제거합니다.
+- 두 방식 중 하나를 선택합니다. 둘 다 생략하면 로컬 개발용 무작위 비밀번호를 `data/admin-password`에 생성합니다. Secret 변경 후 앱을 재시작하면 새 비밀번호가 적용되며 기존 로그인 세션은 만료됩니다.
+- GitHub Actions에서 배포한다면 저장소 Secret `ADMIN_PASSWORD`를 배포 대상 런타임에도 전달해야 합니다. 저장소에 등록하는 것만으로 이미 실행 중인 컨테이너의 환경이 바뀌지는 않습니다.
 
-백엔드와 프런트엔드를 같은 주소에서 실행합니다. 정적 파일만 호스팅하면 명단 저장과 로그인을 사용할 수 없습니다.
+기존 Kubernetes Secret의 값을 Deployment의 앱 컨테이너에 주입하는 예시입니다.
 
-```sh
-docker build -t skala-dinner .
-docker run -d --name skala-dinner --restart unless-stopped \
-  -p 127.0.0.1:3000:3000 -v skala-dinner-data:/app/data \
-  -e PUBLIC_ORIGIN=https://dinner.example.com skala-dinner
+```yaml
+env:
+  - name: ADMIN_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: skala-dinner
+        key: admin-password
+  - name: DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: skala-dinner
+        key: database-url
 ```
 
-`PUBLIC_ORIGIN`에 실제 HTTPS 주소를 입력하고 해당 도메인의 리버스 프록시가 앱의 3000번 포트로 요청을 전달하도록 설정합니다. 컨테이너에서 자동 생성된 총무 비밀번호는 서버 관리자가 `docker exec skala-dinner cat /app/data/admin-password`로 확인할 수 있습니다. 비밀번호와 DB를 배포 파일이나 커밋에 포함하지 마세요.
+## 기존 SQLite 명단 이전
 
-## 수정
+기존 앱의 쓰기를 멈추고 SQLite 파일을 백업한 다음 대상 PostgreSQL의 접속 정보를 설정합니다. 아래 명령은 원본을 읽기 전용으로 열고 응답 키, 이름, 등록 시각을 한 트랜잭션으로 옮깁니다. 이미 존재하는 키는 건너뛰므로 다시 실행할 수 있습니다.
 
-- 행사 시각, 장소, 응답 마감일, 슬랙 링크, 메뉴는 `src/main.js`의 `CONFIG`에 있습니다.
-- 초대 문구와 디자인은 `src/index.html`, `src/style.css`에서 수정한 뒤 `npm run build`로 `dist/index.html`을 갱신합니다. 사진과 영상은 `src/assets/`에서 `dist/assets/`로 복사됩니다. 웹 폰트는 CDN에서 불러옵니다.
-- 총무 화면은 `check.mjs`, 참석 저장과 로그인 처리는 `server.mjs`에 있습니다.
+```sh
+npm run migrate:sqlite -- /path/to/attendance.sqlite
+```
+
+## 테스트와 수정
+
+- `TEST_DATABASE_URL`에 테스트용 PostgreSQL 주소를 설정한 뒤 `npm test`를 실행합니다. 테스트가 전용 임시 스키마를 만들고 종료할 때 제거합니다.
+- 행사 정보는 `src/main.js`의 `CONFIG`, 초대 문구는 `src/index.html`, 디자인은 `src/style.css`에서 수정합니다. 변경 후 `npm run build`로 `dist/`를 갱신하세요.

@@ -1,66 +1,99 @@
 import assert from "node:assert/strict";
+import { spawn, execFile } from "node:child_process";
+import { once } from "node:events";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { Server } from "node:http";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { promisify } from "node:util";
+import pg from "pg";
 
-test("attendance persists, deduplicates retries and is visible only in an authenticated session", async t => {
-  process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "dinner-test-"));
-  delete process.env.ADMIN_PASSWORD;
-  process.env.PUBLIC_ORIGIN = "https://dinner.example.com";
-  t.after(() => rmSync(process.env.DATA_DIR, { recursive: true, force: true }));
-  let handler;
-  t.mock.method(Server.prototype, "listen", function () {
-    handler = this.listeners("request")[0];
-    return this;
-  });
-  await import("./server.mjs?first");
-  async function request(method, url, { data, headers = {} } = {}) {
-    const req = Readable.from(data === undefined ? [] : [Buffer.from(data)]);
-    Object.assign(req, { method, url, headers: { host: "dinner.example.com", ...headers }, socket: { remoteAddress: "127.0.0.1" } });
-    const res = {
-      headers: {},
-      setHeader(key, value) { this.headers[key] = value; },
-      writeHead(status, values) { this.status = status; Object.assign(this.headers, values); },
-      end(content = "") { this.text = content.toString(); }
-    };
-    await handler(req, res);
-    return res;
+test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 60000 }, async t => {
+  assert.ok(process.env.TEST_DATABASE_URL, "테스트용 PostgreSQL의 TEST_DATABASE_URL을 설정하세요.");
+  const schema = "test_dinner_" + randomBytes(10).toString("hex");
+  const root = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await root.connect();
+  t.after(() => root.end());
+  await root.query('CREATE SCHEMA ' + schema);
+  const url = new URL(process.env.TEST_DATABASE_URL);
+  url.searchParams.set("options", "-c search_path=" + schema);
+  const dir = mkdtempSync(join(tmpdir(), "dinner-app-"));
+  const password = randomBytes(20).toString("hex");
+  const secret = join(dir, "secret");
+  writeFileSync(secret, password + "\n");
+  const env = { ...process.env, HOST: "127.0.0.1", PORT: "0", DATABASE_URL: url.href,
+    DATA_DIR: dir, ADMIN_PASSWORD_FILE: secret, PUBLIC_ORIGIN: "" };
+  delete env.ADMIN_PASSWORD;
+  let app, base;
+  async function stop() {
+    if (!app || app.exitCode !== null || app.signalCode !== null) return;
+    const ended = once(app, "exit");
+    app.kill("SIGTERM");
+    await ended;
   }
-  const key = randomBytes(24).toString("hex");
-  const register = name => request("POST", "/api/rsvp", {
-    data: JSON.stringify({ key, name }), headers: { "content-type": "application/json" }
-  });
-  assert.match((await request("GET", "/")).text, /참석 확정/);
-  const poster = await request("HEAD", "/assets/before.jpg");
-  assert.equal(poster.status, 200);
-  assert.equal(poster.headers["Content-Type"], "image/jpeg");
-  const video = await request("GET", "/assets/hello.mp4", { headers: { range: "bytes=0-15" } });
-  assert.equal(video.status, 206);
-  assert.match(video.headers["Content-Range"], /^bytes 0-15\//);
-  assert.equal(video.headers["Content-Length"], 16);
-  assert.equal((await register(" ")).status, 400);
-  assert.deepEqual(JSON.parse((await register("테스트 손님")).text), { count: 1 });
-  assert.deepEqual(JSON.parse((await register("손님<둘>")).text), { count: 1 });
-  assert.deepEqual(JSON.parse((await request("GET", "/api/count")).text), { count: 1 });
-  assert.doesNotMatch((await request("GET", "/check")).text, /손님/);
-  assert.equal((await request("GET", "/data/admin-password")).status, 404);
-  const login = (password, origin = process.env.PUBLIC_ORIGIN) => request("POST", "/check/login", {
-    data: new URLSearchParams({ password }).toString(), headers: { "content-type": "application/x-www-form-urlencoded", origin }
-  });
-  assert.equal((await login("wrong")).status, 401);
-  const password = readFileSync(join(process.env.DATA_DIR, "admin-password"), "utf8").trim();
-  assert.equal((await login(password, "https://other.example")).status, 403);
-  const success = await login(password);
-  assert.equal(success.status, 303);
-  assert.match(success.headers["Set-Cookie"], /HttpOnly; SameSite=Strict; Secure/);
-  const headers = { cookie: success.headers["Set-Cookie"].split(";")[0] };
-  assert.match((await request("GET", "/check", { headers })).text, /손님&lt;둘&gt;/);
-  assert.equal((await request("POST", "/check/logout", { headers })).status, 303);
-  assert.doesNotMatch((await request("GET", "/check", { headers })).text, /손님/);
-  await import("./server.mjs?restart");
-  assert.deepEqual(JSON.parse((await request("GET", "/api/count")).text), { count: 1 });
+  // Release resources after the last backend process has stopped.
+  async function start() {
+    app = spawn(process.execPath, ["server.mjs"], { env, stdio: ["ignore", "pipe", "inherit"] });
+    const lines = createInterface({ input: app.stdout });
+    for await (const line of lines) {
+      if (line.startsWith("Listening on ")) { base = line.slice("Listening on ".length); return; }
+    }
+    throw new Error("Test server exited before listening");
+  }
+  try {
+    await start();
+    const key = randomBytes(24).toString("hex");
+    const register = name => fetch(base + "/api/rsvp", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, name }) });
+    const count = () => fetch(base + "/api/count").then(r => r.json());
+    const login = (value, origin = base) => fetch(base + "/check/login", { method: "POST", redirect: "manual",
+      headers: { Origin: origin }, body: new URLSearchParams({ password: value }) });
+    assert.match(await (await fetch(base)).text(), /참석 확정/);
+    assert.equal((await fetch(base + "/assets/before.jpg", { method: "HEAD" })).headers.get("content-type"), "image/jpeg");
+    const clip = await fetch(base + "/assets/hello.mp4", { headers: { Range: "bytes=0-15" } });
+    assert.equal(clip.status, 206);
+    assert.equal((await clip.arrayBuffer()).byteLength, 16);
+    assert.equal((await register(" ")).status, 400);
+    const first = await Promise.all([register("손님"), register("손님")]);
+    assert.ok(first.every(r => r.status === 200));
+    assert.deepEqual(await (await register("손님<둘>")).json(), { count: 1 });
+    assert.deepEqual(await count(), { count: 1 });
+    assert.doesNotMatch(await (await fetch(base + "/check")).text(), /손님/);
+    assert.equal((await fetch(base + "/data/admin-password")).status, 404);
+    assert.equal((await login("wrong")).status, 401);
+    assert.equal((await login(password, "https://other.example")).status, 403);
+    const success = await login(password);
+    assert.equal(success.status, 303);
+    const cookie = success.headers.get("set-cookie");
+    assert.match(cookie, /HttpOnly; SameSite=Strict/);
+    const headers = { Cookie: cookie.split(";")[0] };
+    assert.match(await (await fetch(base + "/check", { headers })).text(), /손님&lt;둘&gt;/);
+    await fetch(base + "/check/logout", { method: "POST", headers, redirect: "manual" });
+    assert.doesNotMatch(await (await fetch(base + "/check", { headers })).text(), /손님/);
+    await stop();
+    await start();
+    assert.deepEqual(await count(), { count: 1 });
+
+    const legacy = join(dir, "attendance.sqlite");
+    const sqlite = new DatabaseSync(legacy);
+    sqlite.exec("CREATE TABLE guests (registration_hash TEXT PRIMARY KEY, name TEXT, created_at INTEGER)");
+    const hash = randomBytes(32).toString("hex");
+    const timestamp = 1796000123456;
+    sqlite.prepare("INSERT INTO guests VALUES (?, ?, ?)").run(hash, "이전 응답", timestamp);
+    sqlite.close();
+    const migrate = () => promisify(execFile)(process.execPath, ["migrate-sqlite.mjs", legacy], { env });
+    await migrate();
+    await migrate();
+    assert.deepEqual(await count(), { count: 2 });
+    const result = await root.query("SELECT name, created_at FROM " + schema + ".guests WHERE registration_hash=$1", [hash]);
+    assert.equal(result.rows[0].name, "이전 응답");
+    assert.equal(result.rows[0].created_at.getTime(), timestamp);
+  } finally {
+    await stop();
+    await root.query("DROP SCHEMA " + schema + " CASCADE");
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

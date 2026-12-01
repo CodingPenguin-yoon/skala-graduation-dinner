@@ -1,27 +1,12 @@
 import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { readdirSync, readFileSync } from "node:fs";
+import { readAdminPassword } from "./admin-password.mjs";
+import { ensureSchema, openPool } from "./db.mjs";
 import { checkPage } from "./check.mjs";
 
-const dataDir = resolve(process.env.DATA_DIR || "data");
-mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-function adminPassword() {
-  if (process.env.ADMIN_PASSWORD) return process.env.ADMIN_PASSWORD;
-  const path = join(dataDir, "admin-password");
-  try {
-    writeFileSync(path, randomBytes(24).toString("base64url") + "\n", { mode: 0o600, flag: "wx" });
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-  }
-  console.log("총무 비밀번호 파일:", path);
-  return readFileSync(path, "utf8").trim();
-}
 const digest = value => createHash("sha256").update(value).digest();
-const password = adminPassword();
-if (password.length < 12) throw new Error("총무 비밀번호를 12자 이상으로 설정하세요.");
-const passwordHash = digest(password);
+const passwordHash = digest(readAdminPassword());
 const origin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : null;
 const secure = origin?.startsWith("https://") ? "; Secure" : "";
 const invitation = readFileSync(new URL("./dist/index.html", import.meta.url));
@@ -56,15 +41,12 @@ function serveMedia(req, res, { data, type }) {
   res.writeHead(req.headers.range ? 206 : 200, headers);
   res.end(req.method === "HEAD" ? undefined : data.subarray(start, end + 1));
 }
-const db = new DatabaseSync(join(dataDir, "attendance.sqlite"));
-db.exec(`PRAGMA journal_mode=WAL;
-  CREATE TABLE IF NOT EXISTS guests (
-    registration_hash TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL
-  );`);
-const register = db.prepare(`INSERT INTO guests VALUES (?, ?, ?)
-  ON CONFLICT(registration_hash) DO UPDATE SET name=excluded.name`);
-const count = db.prepare("SELECT COUNT(*) AS count FROM guests");
-const list = db.prepare("SELECT name, created_at FROM guests ORDER BY created_at DESC, rowid DESC");
+const db = openPool();
+await ensureSchema(db);
+async function attendanceCount() {
+  const { rows } = await db.query("SELECT COUNT(*)::int AS count FROM guests");
+  return rows[0];
+}
 const sessions = new Map();
 const limits = new Map();
 const sessionAge = 8 * 60 * 60;
@@ -118,7 +100,7 @@ const server = createServer(async (req, res) => {
         req.headers.origin !== (origin || "http://" + host)) return json(403, { error: "origin" });
     if ((method === "GET" || method === "HEAD") && media.has(path)) return serveMedia(req, res, media.get(path));
     if (method === "GET" && path === "/") return html(200, invitation);
-    if (method === "GET" && path === "/api/count") return json(200, count.get());
+    if (method === "GET" && path === "/api/count") return json(200, await attendanceCount());
     const ip = req.socket.remoteAddress || "";
     if (method === "POST" && path === "/api/rsvp") {
       const payload = JSON.parse(await body(req, "application/json"));
@@ -126,13 +108,19 @@ const server = createServer(async (req, res) => {
       if (!name || name.length > 40 || /[\p{C}\p{Zl}\p{Zp}]/u.test(name) ||
           typeof payload.key !== "string" || !/^[0-9a-f]{48}$/.test(payload.key)) return json(400, { error: "invalid_rsvp" });
       if (limited("rsvp:" + ip, 150, 60000)) return json(429, { error: "rate_limit" });
-      register.run(digest(payload.key).toString("hex"), name, Date.now());
-      return json(200, count.get());
+      await db.query(
+        `INSERT INTO guests (registration_hash, name) VALUES ($1, $2)
+         ON CONFLICT (registration_hash) DO UPDATE SET name = EXCLUDED.name`,
+        [digest(payload.key).toString("hex"), name]
+      );
+      return json(200, await attendanceCount());
     }
     const token = (req.headers.cookie || "").match(/(?:^|;\s*)dinner_admin=([A-Za-z0-9_-]+)(?:;|$)/)?.[1];
     if (method === "GET" && (path === "/check" || path === "/check/")) {
       const loggedIn = (sessions.get(token) || 0) > Date.now();
-      return html(200, checkPage(loggedIn ? list.all() : null));
+      if (!loggedIn) return html(200, checkPage(null));
+      const { rows } = await db.query("SELECT name, created_at FROM guests ORDER BY created_at DESC, registration_hash");
+      return html(200, checkPage(rows));
     }
     if (method === "POST" && path === "/check/login") {
       if (limited("login:" + ip, 10, 15 * 60000)) return html(429, checkPage(null, "시도가 많습니다. 15분 뒤 다시 시도해 주세요."));
@@ -163,3 +151,12 @@ server.listen(Number(process.env.PORT || 3000), process.env.HOST || "127.0.0.1",
   const { address, port } = server.address();
   console.log(`Listening on http://${address}:${port}`);
 });
+
+function shutdown() {
+  server.close(() => db.end().catch(error => {
+    console.error("PostgreSQL 종료 오류", error.code || error.name);
+    process.exitCode = 1;
+  }));
+}
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);

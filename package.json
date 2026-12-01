@@ -5,9 +5,13 @@
   "scripts": {
     "build": "node build.mjs",
     "start": "node server.mjs",
-    "test": "node --test server.test.mjs"
+    "test": "node --test admin-password.test.mjs server.test.mjs",
+    "migrate:sqlite": "node migrate-sqlite.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "pg": "8.23.0"
   }
 }

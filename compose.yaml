@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dinner
+      POSTGRES_USER: dinner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dinner -d dinner"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: dinner
+      PGUSER: dinner
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+    secrets:
+      - admin_password
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  pgdata:
+
+secrets:
+  admin_password:
+    environment: ADMIN_PASSWORD
