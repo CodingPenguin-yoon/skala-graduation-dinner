@@ -5,7 +5,7 @@
     timeText: "수료식 직후",                   // 예: "저녁 6시 30분"
     placeText: "추후 공지 (인원 파악 후 예약)",   // 예: "판교역 ○○○"
     placeUrl: "",                             // 카카오맵 링크 (있으면 장소가 링크로 바뀜)
-    deadlineText: "○일까지",                  // 응답 마감일
+    deadlineText: "12월 6일(일)까지",                  // 응답 마감일
     slackUrl: "https://theskala.slack.com/archives/C0BE1K7DMML", // 공지글 링크로 바꾸면 더 좋아요
     total: 30,                                // 3반 전체 인원
     menus: ["고기 🥩", "곱창 🔥", "포차 🍢", "회 🐟", "치킨 🍗", "치즈 들어간 거 🧀", "막걸리 🍶", "아무거나 다 좋아요 🙆"]
@@ -29,7 +29,8 @@
 
   // 히어로 사진: 누를 때마다 다른 범진
   const heroPics = [
-    ["assets/spiky.jpg", "회식하실 분?"],
+    ["assets/hero-thumbs.jpg", "회식하실 분?"],
+    ["assets/spiky.jpg", "쿨하게 초대합니다"],
     ["assets/face-pray.jpg", "제발요…"],
     ["assets/face-smile.jpg", "오신다고요?!"],
     ["assets/before.jpg", "맛있습니다"],
@@ -133,7 +134,7 @@
   const steps = [
     ["다시 한번 생각해 주십시오 🙏", "assets/face-pray.jpg", "간절"],
     ["이범진은 지금 울고 있습니다 😢", "assets/face-cry.jpg", "오열"],
-    ["매니저님도 오십니다…!", "assets/face-cover.jpg", "충격"],
+    ["매니저님도 오십니다…!", "assets/face-point.jpg", "삿대질"],
     ["마지막 회식입니다…", "assets/face-hmm.jpg", "체념"],
     ["정량적 성과가 걸려 있습니다 📉", "assets/face-blank.jpg", "무(無)"],
     ["알겠습니다. 버튼을 고쳐드리겠습니다.", "assets/face-nose.jpg", "현실 부정"]
@@ -171,7 +172,7 @@
   function attend() {
     box.style.display = "none";
     noMsg.textContent = "";
-    setMood("assets/face-grin.jpg", "행복 (참석 확률 100% 유지)");
+    setMood("assets/hero-thumbs.jpg", "행복 (참석 확률 100% 유지)");
     const r = document.getElementById("result");
     r.classList.add("show");
     r.scrollIntoView({ behavior: "smooth", block: "center" });

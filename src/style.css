@@ -49,7 +49,7 @@
   .hero-photo-wrap { position: relative; width: 150px; margin: 0 auto 16px; }
   .hero-photo {
     width: 150px; height: 150px; border-radius: 50%;
-    object-fit: cover; object-position: 50% 38%;
+    object-fit: cover; object-position: 50% 40%;
     border: 5px solid #fffbea; box-shadow: 0 6px 0 rgba(0,0,0,.15);
     cursor: pointer;
     transition: transform .3s ease;
@@ -135,7 +135,7 @@
   .resume { position: relative; }
   .resume-top { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 18px; }
   .id-photo {
-    width: 96px; flex: none; aspect-ratio: 3 / 4; object-fit: cover; object-position: 50% 30%;
+    width: 96px; flex: none; aspect-ratio: 3 / 4; object-fit: cover; object-position: 50% 40%;
     border: 1px solid var(--line); border-radius: 4px;
   }
   .resume-meta { font-size: 14px; line-height: 1.8; }
@@ -173,13 +173,14 @@
   .perk .d { font-size: 14px; color: var(--muted); margin-top: 2px; word-break: keep-all; }
 
   /* 폴라로이드 */
-  .polaroids { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .polaroids { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: start; }
   .polaroid {
     background: #fff; padding: 10px 10px 14px; border-radius: 6px;
     box-shadow: 0 10px 24px rgba(29,36,51,.14); transition: transform .25s ease;
   }
-  .polaroid:nth-child(odd) { transform: rotate(-2.5deg); }
-  .polaroid:nth-child(even) { transform: rotate(2deg); margin-top: 22px; }
+  .polaroid:nth-child(1) { transform: rotate(-2.5deg); }
+  .polaroid:nth-child(2) { transform: rotate(1.5deg); margin-top: 18px; }
+  .polaroid:nth-child(3) { transform: rotate(-1deg); margin-top: 36px; }
   .polaroid:hover { transform: rotate(0) scale(1.02); }
   .polaroid img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 3px; }
   .polaroid.after img { object-position: 30% 40%; }
@@ -187,6 +188,7 @@
   .polaroid .cap small { display: block; font-weight: 600; color: var(--muted); font-size: 12px; margin-top: 2px; }
   .foot-note { margin-top: 22px; text-align: center; font-size: 14px; color: var(--muted); word-break: keep-all; }
   .foot-note b { color: var(--tent-dark); }
+
 
   /* 표정 모음 */
   .faces { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
@@ -197,12 +199,12 @@
   .face .c span { display: block; color: var(--tent); font-size: 11px; font-weight: 800; letter-spacing: .04em; }
 
   /* 드레스코드 */
-  .dress { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; }
+  .dress { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: center; }
   .dress figure { text-align: center; }
   .dress img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: 50% 20%; border-radius: 14px; border: 1px solid var(--line); }
   .dress figcaption { margin-top: 8px; font-weight: 800; }
   .dress figcaption small { display: block; color: var(--muted); font-weight: 600; font-size: 12px; }
-  .dress .arrow { font-size: 28px; color: var(--tent); font-weight: 900; }
+  .dress .arrow { font-size: 22px; color: var(--tent); font-weight: 900; }
 
   /* 참석 확률 */
   .meter-row + .meter-row { margin-top: 18px; }
@@ -256,7 +258,7 @@
 
   footer { margin-top: 64px; background: var(--navy); color: #cfd3dc; text-align: center; padding: 34px 20px 40px; font-size: 14px; }
   footer .bye { color: #fff; font-weight: 800; font-size: 16px; margin-bottom: 6px; }
-  footer .vid { max-width: 420px; margin: 0 auto 18px; aspect-ratio: 16 / 9; }
+  footer .vid { max-width: 300px; margin: 0 auto 18px; aspect-ratio: 9 / 16; }
 
   .confetti { position: fixed; top: -20px; z-index: 50; pointer-events: none; font-size: 24px; animation: fall linear forwards; }
   @keyframes fall { to { transform: translateY(110vh) rotate(540deg); } }
@@ -271,8 +273,12 @@
   @media (max-width: 480px) {
     .info { grid-template-columns: 1fr; }
     .btn { font-size: 16px; padding: 13px 20px; }
-    .polaroids { gap: 10px; }
-    .polaroid .cap { font-size: 13px; }
+    .polaroids { gap: 8px; }
+    .polaroid { padding: 6px 6px 10px; }
+    .polaroid .cap { font-size: 12px; }
+    .polaroid .cap small { font-size: 10px; }
+    .dress figcaption { font-size: 13px; }
+    .dress figcaption small { font-size: 10px; }
     .speech { right: -84px; font-size: 12px; }
     .resume-top { gap: 14px; }
     .id-photo { width: 80px; }
