@@ -47,6 +47,21 @@ async function attendanceCount() {
   const { rows } = await db.query("SELECT COUNT(*)::int AS count FROM guests");
   return rows[0];
 }
+function guestName(value) {
+  const name = typeof value === "string" ? value.trim().normalize("NFC") : "";
+  return name.length <= 40 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(name) ? name : "";
+}
+
+async function saveRsvp(hash, name, previousName) {
+  // Registration is insert-only. A correction must still match the name the user meant to edit.
+  const result = previousName
+    ? await db.query("UPDATE guests SET name=$2 WHERE registration_hash=$1 AND name=$3", [hash, name, previousName])
+    : await db.query("INSERT INTO guests (registration_hash, name) VALUES ($1, $2) ON CONFLICT (registration_hash) DO NOTHING", [hash, name]);
+  if (result.rowCount) return true;
+  // A concurrent insert or an earlier attempt with a lost response may already have succeeded.
+  const existing = await db.query("SELECT 1 FROM guests WHERE registration_hash=$1 AND name=$2", [hash, name]);
+  return existing.rowCount > 0;
+}
 const sessions = new Map();
 const limits = new Map();
 const sessionAge = 8 * 60 * 60;
@@ -104,15 +119,15 @@ const server = createServer(async (req, res) => {
     const ip = req.socket.remoteAddress || "";
     if (method === "POST" && path === "/api/rsvp") {
       const payload = JSON.parse(await body(req, "application/json"));
-      const name = typeof payload?.name === "string" ? payload.name.trim().normalize("NFC") : "";
-      if (!name || name.length > 40 || /[\p{C}\p{Zl}\p{Zp}]/u.test(name) ||
+      const name = guestName(payload?.name);
+      const action = payload?.action === undefined ? "register" : payload.action;
+      const previousName = action === "rename" ? guestName(payload.previousName) : "";
+      if (!name || (action !== "register" && action !== "rename") || (action === "rename" && !previousName) ||
           typeof payload.key !== "string" || !/^[0-9a-f]{48}$/.test(payload.key)) return json(400, { error: "invalid_rsvp" });
       if (limited("rsvp:" + ip, 150, 60000)) return json(429, { error: "rate_limit" });
-      await db.query(
-        `INSERT INTO guests (registration_hash, name) VALUES ($1, $2)
-         ON CONFLICT (registration_hash) DO UPDATE SET name = EXCLUDED.name`,
-        [digest(payload.key).toString("hex"), name]
-      );
+      if (!await saveRsvp(digest(payload.key).toString("hex"), name, previousName)) {
+        return json(409, { error: "rsvp_conflict" });
+      }
       return json(200, await attendanceCount());
     }
     const token = (req.headers.cookie || "").match(/(?:^|;\s*)dinner_admin=([A-Za-z0-9_-]+)(?:;|$)/)?.[1];

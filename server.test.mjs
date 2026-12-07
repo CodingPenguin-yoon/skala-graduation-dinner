@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import pg from "pg";
+import { sharedDeviceFlow } from "./test-support/shared-device.mjs";
 
 test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 60000 }, async t => {
   assert.ok(process.env.TEST_DATABASE_URL, "테스트용 PostgreSQL의 TEST_DATABASE_URL을 설정하세요.");
@@ -46,8 +47,8 @@ test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 6
   try {
     await start();
     const key = randomBytes(24).toString("hex");
-    const register = name => fetch(base + "/api/rsvp", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, name }) });
+    const register = (name, fields = {}) => fetch(base + "/api/rsvp", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, name, ...fields }) });
     const count = () => fetch(base + "/api/count").then(r => r.json());
     const login = (value, origin = base) => fetch(base + "/check/login", { method: "POST", redirect: "manual",
       headers: { Origin: origin }, body: new URLSearchParams({ password: value }) });
@@ -59,7 +60,20 @@ test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 6
     assert.equal((await register(" ")).status, 400);
     const first = await Promise.all([register("손님"), register("손님")]);
     assert.ok(first.every(r => r.status === 200));
-    assert.deepEqual(await (await register("손님<둘>")).json(), { count: 1 });
+    await t.test("registration never implicitly renames; only a matching explicit correction can", async () => {
+      const roster = async () => (await root.query(`SELECT * FROM ${schema}.guests`)).rows;
+      const before = await roster();
+      assert.equal((await register("새 손님")).status, 409);
+      assert.equal((await register("새 손님", { action: null })).status, 400);
+      const rename = { action: "rename", previousName: "손님" };
+      assert.equal((await register("새 손님", { ...rename, previousName: "다른 이름" })).status, 409);
+      assert.equal((await register("새 손님", { ...rename, key: randomBytes(24).toString("hex") })).status, 409);
+      assert.deepEqual(await roster(), before);
+      for (let i = 0; i < 2; i++) {
+        assert.deepEqual(await (await register("손님<둘>", rename)).json(), { count: 1 });
+      }
+      assert.deepEqual(await roster(), [{ ...before[0], name: "손님<둘>" }]);
+    });
     assert.deepEqual(await count(), { count: 1 });
     assert.doesNotMatch(await (await fetch(base + "/check")).text(), /손님/);
     assert.equal((await fetch(base + "/data/admin-password")).status, 404);
@@ -91,6 +105,20 @@ test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 6
     const result = await root.query("SELECT name, created_at FROM " + schema + ".guests WHERE registration_hash=$1", [hash]);
     assert.equal(result.rows[0].name, "이전 응답");
     assert.equal(result.rows[0].created_at.getTime(), timestamp);
+
+    await t.test("competing names on one fresh key cannot replace each other", async () => {
+      const shared = { key: randomBytes(24).toString("hex") };
+      const results = await Promise.all([register("A", shared), register("B", shared)]);
+      assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    });
+    await t.test("shared browser: legacy key, explicit rename, add and lost response", async () => {
+      await sharedDeviceFlow(base, key);
+      const { rows } = await root.query(`SELECT name FROM ${schema}.guests`);
+      const names = rows.map(row => row.name);
+      assert.equal(names.length, 6);
+      assert.deepEqual(names.filter(name => name !== "A" && name !== "B").sort(),
+        ["기존 손님", "다른 탭", "새 손님", "새 손님", "이전 응답"].sort());
+    });
   } finally {
     await stop();
     await root.query("DROP SCHEMA " + schema + " CASCADE");
