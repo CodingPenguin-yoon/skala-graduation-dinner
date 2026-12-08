@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import pg from "pg";
 import { registrationFlow } from "./test-support/registration.mjs";
+import { organizerFlow } from "./test-support/organizer.mjs";
 
 test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 60000 }, async t => {
   assert.ok(process.env.TEST_DATABASE_URL, "테스트용 PostgreSQL의 TEST_DATABASE_URL을 설정하세요.");
@@ -80,8 +81,12 @@ test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 6
     const cookie = success.headers.get("set-cookie");
     assert.match(cookie, /HttpOnly; SameSite=Strict/);
     const headers = { Cookie: cookie.split(";")[0] };
-    assert.match(await (await fetch(base + "/check", { headers })).text(), /손님&lt;둘&gt;/);
-    await fetch(base + "/check/logout", { method: "POST", headers, redirect: "manual" });
+    const adminPage = await (await fetch(base + "/check", { headers })).text();
+    assert.match(adminPage, /손님&lt;둘&gt;/);
+    const logout = body => fetch(base + "/check/logout", { method: "POST", headers, redirect: "manual", body });
+    assert.equal((await logout(new URLSearchParams())).status, 403);
+    const csrf = adminPage.match(/action="\/check\/logout">\s*<input type="hidden" name="csrf" value="([\w-]+)"/)[1];
+    assert.equal((await logout(new URLSearchParams({ csrf }))).status, 303);
     assert.doesNotMatch(await (await fetch(base + "/check", { headers })).text(), /손님/);
     await stop();
     await start();
@@ -91,8 +96,9 @@ test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 6
     const sqlite = new DatabaseSync(legacy);
     sqlite.exec("CREATE TABLE guests (registration_hash TEXT PRIMARY KEY, name TEXT, created_at INTEGER)");
     const legacyKey = randomBytes(24).toString("hex");
-    const legacyHashes = [createHash("sha256").update(legacyKey).digest("hex"), randomBytes(32).toString("hex")];
-    const names = ["\u00a0이전 응답\t".normalize("NFD"), "\ufeff이전 응답\u3000"];
+    const legacyHashes = [createHash("sha256").update(legacyKey).digest("hex"),
+      randomBytes(32).toString("hex"), randomBytes(32).toString("hex")];
+    const names = ["\u00a0이전 응답\t".normalize("NFD"), "\ufeff이전 응답\u3000", "\ufeff이전 응답\u3000"];
     const timestamp = 1796000123456;
     const legacyRows = legacyHashes.map((registration_hash, i) => ({ registration_hash,
       name: names[i], created_at: new Date(timestamp + i) }));
@@ -104,7 +110,7 @@ test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 6
     await migrate();
     await stop();
     await start(); // Startup must tolerate an already populated, non-unique legacy roster.
-    await t.test("both legacy namesakes and timestamps survive a normalized replay", async () => {
+    await t.test("all legacy namesakes and timestamps survive a normalized replay", async () => {
       const before = await roster();
       assert.equal(before.length, firstRoster.length + legacyRows.length);
       for (const row of [...firstRoster, ...legacyRows]) assert.deepEqual(before.find(r => r.registration_hash === row.registration_hash), row);
@@ -136,6 +142,7 @@ test("PostgreSQL RSVP, organizer login, restart and legacy import", { timeout: 6
       }
       assert.deepEqual(await roster(), before);
     });
+    await organizerFlow(t, { base, login, password, register, roster, legacyRows });
   } finally {
     await stop();
     await root.query("DROP SCHEMA " + schema + " CASCADE");

@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { readAdminPassword } from "./admin-password.mjs";
-import { ensureSchema, openPool } from "./db.mjs";
-import { checkPage } from "./check.mjs";
+import { deleteGuest, ensureSchema, guestAtVersion, listGuests, openPool, renameGuest, saveRsvp } from "./db.mjs";
+import { checkPage, deletePage, errorPage, loginPage } from "./check.mjs";
 
 const digest = value => createHash("sha256").update(value).digest();
 const passwordHash = digest(readAdminPassword());
@@ -52,31 +52,17 @@ function guestName(value) {
   return name.length <= 40 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(name) ? name : "";
 }
 
-// btrim defaults to ASCII space. Match JavaScript trim() for older, untrimmed rows too.
-const trimChars = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
-
-async function saveRsvp(name) {
-  const client = await db.connect();
-  try {
-    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-    // Serialize writers across replicas without adding a unique constraint to legacy namesakes.
-    await client.query("LOCK TABLE guests IN SHARE ROW EXCLUSIVE MODE");
-    // registration_hash is the existing primary key, not an identifier supplied by a visitor.
-    await client.query(`INSERT INTO guests (registration_hash, name)
-      SELECT $1, $2 WHERE NOT EXISTS (
-        SELECT 1 FROM guests WHERE normalize(btrim(name, $3), NFC) COLLATE "C" = $2
-      )`, [randomBytes(32).toString("hex"), name, trimChars]);
-    const { rows } = await client.query("SELECT COUNT(*)::int AS count FROM guests");
-    await client.query("COMMIT");
-    return rows[0];
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
-}
 const sessions = new Map();
+const adminActions = new Map([
+  ["/check/rename", "rename"], ["/check/delete-preview", "delete-preview"],
+  ["/check/delete", "delete"], ["/check/logout", "logout"]
+]);
+// The server signs each form for one session, action and row version. Only a
+// successful preview issues a delete proof; the session cookie is never echoed.
+const formSigningKey = randomBytes(32);
+function csrfProof(token, action, id = "", version = "") {
+  return createHmac("sha256", formSigningKey).update(JSON.stringify([token, action, id, version])).digest("base64url");
+}
 const limits = new Map();
 const sessionAge = 8 * 60 * 60;
 const cleanup = setInterval(() => {
@@ -136,20 +122,19 @@ const server = createServer(async (req, res) => {
       const name = guestName(payload?.name);
       if (!name || Object.keys(payload).some(field => field !== "name")) return json(400, { error: "invalid_rsvp" });
       if (limited("rsvp:" + ip, 150, 60000)) return json(429, { error: "rate_limit" });
-      return json(200, await saveRsvp(name));
+      return json(200, await saveRsvp(db, name));
     }
     const token = (req.headers.cookie || "").match(/(?:^|;\s*)dinner_admin=([A-Za-z0-9_-]+)(?:;|$)/)?.[1];
     if (method === "GET" && (path === "/check" || path === "/check/")) {
       const loggedIn = (sessions.get(token) || 0) > Date.now();
-      if (!loggedIn) return html(200, checkPage(null));
-      const { rows } = await db.query("SELECT name, created_at FROM guests ORDER BY created_at DESC, registration_hash");
-      return html(200, checkPage(rows));
+      if (!loggedIn) return html(200, loginPage());
+      return html(200, checkPage(await listGuests(db), csrfProof.bind(null, token)));
     }
     if (method === "POST" && path === "/check/login") {
-      if (limited("login:" + ip, 10, 15 * 60000)) return html(429, checkPage(null, "시도가 많습니다. 15분 뒤 다시 시도해 주세요."));
+      if (limited("login:" + ip, 10, 15 * 60000)) return html(429, loginPage("시도가 많습니다. 15분 뒤 다시 시도해 주세요."));
       const form = new URLSearchParams(await body(req, "application/x-www-form-urlencoded"));
       if (!timingSafeEqual(digest(form.get("password") || ""), passwordHash))
-        return html(401, checkPage(null, "비밀번호를 확인해 주세요."));
+        return html(401, loginPage("비밀번호를 확인해 주세요."));
       limits.delete("login:" + ip);
       sessions.delete(token);
       const next = randomBytes(32).toString("base64url");
@@ -157,10 +142,37 @@ const server = createServer(async (req, res) => {
       res.setHeader("Set-Cookie", sessionCookie(next, sessionAge));
       return redirect();
     }
-    if (method === "POST" && path === "/check/logout") {
-      sessions.delete(token);
-      res.setHeader("Set-Cookie", sessionCookie("", 0));
-      return redirect();
+    const action = adminActions.get(path);
+    if (method === "POST" && action) {
+      const form = new URLSearchParams(await body(req, "application/x-www-form-urlencoded"));
+      if (!(sessions.get(token) > Date.now())) return html(401, loginPage("다시 로그인해 주세요."));
+      const id = form.get("id") ?? "", version = form.get("version") ?? "";
+      if (!timingSafeEqual(digest(form.get("csrf") || ""), digest(csrfProof(token, action, id, version)))) {
+        return html(403, errorPage("요청을 확인할 수 없습니다. 명단을 다시 열어 주세요."));
+      }
+      const keys = action === "logout" ? ["csrf"] : ["csrf", "id", "version"];
+      if (action === "rename") keys.push("name");
+      if (form.size !== keys.length || !keys.every(key => form.has(key))) {
+        return html(400, errorPage("요청 형식이 올바르지 않습니다."));
+      }
+      if (action === "logout") {
+        sessions.delete(token);
+        res.setHeader("Set-Cookie", sessionCookie("", 0));
+        return redirect();
+      }
+      if (action === "delete-preview") {
+        const guest = await guestAtVersion(db, id, version);
+        if (guest) return html(200, deletePage(guest, csrfProof(token, "delete", id, version)));
+      } else if (action === "delete") {
+        if (await deleteGuest(db, id, version)) return redirect();
+      } else if (action === "rename") {
+        const name = guestName(form.get("name"));
+        if (!name) return html(400, errorPage("이름은 1~40자로 입력해 주세요. 제어 문자는 사용할 수 없습니다."));
+        const result = await renameGuest(db, id, version, name);
+        if (result === "ok") return redirect();
+        if (result === "duplicate") return html(409, errorPage("이미 등록된 이름입니다. 다른 이름을 입력해 주세요."));
+      }
+      return html(409, errorPage("이 참석자 정보가 변경되었거나 삭제되었습니다. 명단을 다시 확인해 주세요."));
     }
     return json(404, { error: "not_found" });
   } catch (error) {
