@@ -52,15 +52,29 @@ function guestName(value) {
   return name.length <= 40 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(name) ? name : "";
 }
 
-async function saveRsvp(hash, name, previousName) {
-  // Registration is insert-only. A correction must still match the name the user meant to edit.
-  const result = previousName
-    ? await db.query("UPDATE guests SET name=$2 WHERE registration_hash=$1 AND name=$3", [hash, name, previousName])
-    : await db.query("INSERT INTO guests (registration_hash, name) VALUES ($1, $2) ON CONFLICT (registration_hash) DO NOTHING", [hash, name]);
-  if (result.rowCount) return true;
-  // A concurrent insert or an earlier attempt with a lost response may already have succeeded.
-  const existing = await db.query("SELECT 1 FROM guests WHERE registration_hash=$1 AND name=$2", [hash, name]);
-  return existing.rowCount > 0;
+// btrim defaults to ASCII space. Match JavaScript trim() for older, untrimmed rows too.
+const trimChars = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+
+async function saveRsvp(name) {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    // Serialize writers across replicas without adding a unique constraint to legacy namesakes.
+    await client.query("LOCK TABLE guests IN SHARE ROW EXCLUSIVE MODE");
+    // registration_hash is the existing primary key, not an identifier supplied by a visitor.
+    await client.query(`INSERT INTO guests (registration_hash, name)
+      SELECT $1, $2 WHERE NOT EXISTS (
+        SELECT 1 FROM guests WHERE normalize(btrim(name, $3), NFC) COLLATE "C" = $2
+      )`, [randomBytes(32).toString("hex"), name, trimChars]);
+    const { rows } = await client.query("SELECT COUNT(*)::int AS count FROM guests");
+    await client.query("COMMIT");
+    return rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 const sessions = new Map();
 const limits = new Map();
@@ -120,15 +134,9 @@ const server = createServer(async (req, res) => {
     if (method === "POST" && path === "/api/rsvp") {
       const payload = JSON.parse(await body(req, "application/json"));
       const name = guestName(payload?.name);
-      const action = payload?.action === undefined ? "register" : payload.action;
-      const previousName = action === "rename" ? guestName(payload.previousName) : "";
-      if (!name || (action !== "register" && action !== "rename") || (action === "rename" && !previousName) ||
-          typeof payload.key !== "string" || !/^[0-9a-f]{48}$/.test(payload.key)) return json(400, { error: "invalid_rsvp" });
+      if (!name || Object.keys(payload).some(field => field !== "name")) return json(400, { error: "invalid_rsvp" });
       if (limited("rsvp:" + ip, 150, 60000)) return json(429, { error: "rate_limit" });
-      if (!await saveRsvp(digest(payload.key).toString("hex"), name, previousName)) {
-        return json(409, { error: "rsvp_conflict" });
-      }
-      return json(200, await attendanceCount());
+      return json(200, await saveRsvp(name));
     }
     const token = (req.headers.cookie || "").match(/(?:^|;\s*)dinner_admin=([A-Za-z0-9_-]+)(?:;|$)/)?.[1];
     if (method === "GET" && (path === "/check" || path === "/check/")) {

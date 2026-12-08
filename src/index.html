@@ -207,18 +207,11 @@
     <div class="no-msg" id="noMsg"></div>
     <div class="result" id="result">
       <form id="rsvpForm">
-        <label id="previousNameField" hidden>기존 등록 이름
-          <input id="previousName" maxlength="40" disabled />
-        </label>
-        <label for="guestName">참석자 이름</label>
+        <label for="guestName">이름</label>
         <input id="guestName" name="name" autocomplete="name" maxlength="40" required />
         <button class="btn confirm" type="submit">참석 확정</button>
       </form>
       <p id="rsvpMessage" role="status"></p>
-      <div id="rsvpActions" hidden>
-        <button class="btn" type="button" id="renameGuest">등록한 이름 수정</button>
-        <button class="btn" type="button" id="addGuest">다른 참석자 추가</button>
-      </div>
       <a class="slack-btn" id="slackLink" href="#" target="_blank" rel="noopener">슬랙 공지로 이동 →</a>
     </div>
   </section>
